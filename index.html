@@ -411,14 +411,15 @@ $('sl').onpointerdown=function(e){e.preventDefault();want=1};$('sr').onpointerdo
 $('mn').onclick=function(){if(MPG)mpLeaveMatch();else quit()};$('em').onclick=quit;$('er').onclick=function(){window.startGame(mp)};
 $('panel').addEventListener('click',function(e){var b=e.target.closest('button'),m=b&&b.dataset.m;if(b&&b.dataset.a){N.close();hideOv();showAcc(b.dataset.a==='new'?'mk':'in');return}if(m!==undefined&&m!==null)window.startGame(+m)})/* ===== MULTIPLAYER (Firebase Realtime Database via REST + EventSource) ===== */
 var DBU='',UID='',RC='',RM={},MPG=0,SPEC=0,MSEED=1,inSetup=0,gidc=0,evn=0,seenEv={},esrc=null,gid0='',wantJoin=0,deadMe=0,specI=0,lobbyOn=0,AVM={},LAV={},gT0=0,lastR=0,SVTS={'.sv':'timestamp'},AG=new T.Group(),LG=new T.Group(),prevAv=null,csTab='head',csSel=null;
-try{DBU=localStorage.getItem('natal-fb')||window.NATAL_FIREBASE_URL||'';UID=localStorage.getItem('natal-uid')||'';if(!UID){UID=Math.random().toString(36).slice(2,10);localStorage.setItem('natal-uid',UID)}}catch(e){UID=UID||Math.random().toString(36).slice(2,10)}
+try{DBU=window.NATAL_FIREBASE_URL||localStorage.getItem('natal-fb')||'';UID=localStorage.getItem('natal-uid')||'';if(!UID){UID=Math.random().toString(36).slice(2,10);localStorage.setItem('natal-uid',UID)}}catch(e){UID=UID||Math.random().toString(36).slice(2,10)}
 function mb32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function sRun(f,a){if(!MPG)return f(a);var o=Math.random;Math.random=mb32((MSEED|0)+R*7919);try{return f(a)}finally{Math.random=o}}
 function sRunS(s,f){if(!MPG)return f();var o=Math.random;Math.random=mb32(s);try{return f()}finally{Math.random=o}}
 function dbp(p){return DBU.replace(/\/+$/,'')+'/'+p+'.json'}
-function dbSet(p,v){return fetch(dbp(p),{method:'PUT',body:JSON.stringify(v)}).then(function(r){return r.json()})}
+function chk(r){if(r.ok)return r.json();return r.text().then(function(t){var e=new Error(t);e.code=r.status;throw e})}
+function dbSet(p,v){return fetch(dbp(p),{method:'PUT',body:JSON.stringify(v)}).then(chk)}
 function dbUp(p,v){return fetch(dbp(p),{method:'PATCH',body:JSON.stringify(v)}).catch(function(){})}
-function dbGet(p){return fetch(dbp(p)).then(function(r){return r.json()})}
+function dbGet(p){return fetch(dbp(p)).then(chk)}
 function dbDel(p){return fetch(dbp(p),{method:'DELETE'}).catch(function(){})}
 function setAt(o,parts,v){var i,c=o;for(i=0;i<parts.length-1;i++){if(c[parts[i]]==null||typeof c[parts[i]]!=='object')c[parts[i]]={};c=c[parts[i]]}var k=parts[parts.length-1];if(v===null)delete c[k];else c[k]=v}
 function applyRM(type,path,data){var parts=path.split('/').filter(Boolean),k;if(type==='put'){if(!parts.length)RM=data||{};else setAt(RM,parts,data)}else{for(k in data)setAt(RM,parts.concat(k.split('/')),data[k])}}
@@ -431,10 +432,14 @@ function myName(){return((acc()[USER]||{}).n)||('Jogador'+UID.slice(0,3))}
 function cs(){SV.cos=SV.cos||{eq:{},own:{}};SV.cos.eq=SV.cos.eq||{};SV.cos.own=SV.cos.own||{};return SV.cos}
 function cosCfg(){var e=cs().eq;return{head:e.head||'none',torso:e.torso||'red',hands:e.hands||'bare',legs:e.legs||'blue',feet:e.feet||'black',skin:e.skin||'s1'}}
 function newCode(){var c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',s='',i;for(i=0;i<5;i++)s+=c[Math.random()*c.length|0];return s}
+function mpCreate(){mpMsg('Conectando...');ensureDb().then(mpCreate0).catch(mpErr)}
+function mpJoin(code){mpMsg('Conectando...');ensureDb().then(function(){mpJoin0(code)}).catch(mpErr)}
 function mePl(){return{n:myName(),c:cosCfg(),j:SVTS,ts:SVTS,st:'lobby',lv:3}}
-function mpErr(){mpMsg('Não foi possível conectar. Confira sua internet e tente de novo.')}
-function mpCreate(){if(!DBU){mpMsg('Multiplayer indisponível no momento.');return}var code=newCode();mpMsg('Criando sala...');dbGet('rooms/'+code+'/meta').then(function(m){if(m)return mpCreate();var pl={};pl[UID]=mePl();return dbSet('rooms/'+code,{meta:{host:UID,map:0,state:'lobby',round:0,seed:0,n:1},pl:pl}).then(function(){enterRoom(code)})}).catch(mpErr)}
-function mpJoin(code){code=(code||'').toUpperCase().trim();if(!DBU){mpMsg('Multiplayer indisponível no momento.');return}if(code.length<4){mpMsg('Digite o código da sala');return}dbGet('rooms/'+code).then(function(r){if(!r||!r.meta){mpMsg('Sala não encontrada');return}var p=r.pl||{},mx=0,n=0,k;for(k in p)if(p[k]&&p[k].ts>mx)mx=p[k].ts;for(k in p)if(p[k]&&mx-p[k].ts<10000)n++;if(n>=8){mpMsg('Sala cheia (máximo 8 jogadores)');return}return dbSet('rooms/'+code+'/pl/'+UID,mePl()).then(function(){enterRoom(code)})}).catch(mpErr)}
+var dbOk=0;
+function mpErr(e){var c=e&&e.code,t=(e&&e.message)||'';if(!c&&e instanceof TypeError)c='rede';if(typeof location!=='undefined'&&/claude|anthropic/i.test(location.hostname)){mpMsg('Esta página (claude.ai) não permite multiplayer. Abra o jogo pelo link do GitHub.');return}if(c===401||/Permission denied/i.test(t))mpMsg('Sem permissão no servidor (401). Falta publicar as regras do banco.');else if(c===404)mpMsg('Servidor não encontrado (404). A URL do banco pode estar errada.');else if(c==='rede')mpMsg('Sem conexão com o servidor. Confira a internet e tente de novo.');else mpMsg('Erro ao conectar'+(c?' (código '+c+')':'')+'. Tente de novo.')}
+function ensureDb(){if(dbOk||!/^https:/.test(DBU))return Promise.resolve();var m=DBU.match(/^https:\/\/([^.\/]+)/),nm=m?m[1]:'',c=[DBU.replace(/\/+$/,''),'https://'+nm+'.firebaseio.com','https://'+nm+'.europe-west1.firebasedatabase.app','https://'+nm+'.asia-southeast1.firebasedatabase.app'].filter(function(u,i,a){return a.indexOf(u)===i}),i=0;function next(){if(i>=c.length)return Promise.reject({code:'rede'});var u=c[i++];return fetch(u+'/rooms/_ping/meta.json').then(function(r){if(r.status===200||r.status===401){DBU=u;try{localStorage.setItem('natal-fb',DBU)}catch(x){}dbOk=1;return}return next()},function(){return next()})}return next()}
+function mpCreate0(){if(!DBU){mpMsg('Multiplayer indisponível no momento.');return}var code=newCode();mpMsg('Criando sala...');dbGet('rooms/'+code+'/meta').then(function(m){if(m)return mpCreate();var pl={};pl[UID]=mePl();return dbSet('rooms/'+code,{meta:{host:UID,map:0,state:'lobby',round:0,seed:0,n:1},pl:pl}).then(function(){enterRoom(code)})}).catch(mpErr)}
+function mpJoin0(code){code=(code||'').toUpperCase().trim();if(!DBU){mpMsg('Multiplayer indisponível no momento.');return}if(code.length<4){mpMsg('Digite o código da sala');return}dbGet('rooms/'+code).then(function(r){if(!r||!r.meta){mpMsg('Sala não encontrada');return}var p=r.pl||{},mx=0,n=0,k;for(k in p)if(p[k]&&p[k].ts>mx)mx=p[k].ts;for(k in p)if(p[k]&&mx-p[k].ts<10000)n++;if(n>=8){mpMsg('Sala cheia (máximo 8 jogadores)');return}return dbSet('rooms/'+code+'/pl/'+UID,mePl()).then(function(){enterRoom(code)})}).catch(mpErr)}
 function enterRoom(code){RC=code;RM={};seenEv={};gid0='';wantJoin=0;deadMe=0;hideOv();N.close();lobbyOn=1;document.body.classList.add('inlob');sc.add(LG);window.__tick=lobTick;listen();mus('menu')}
 function lobClear(){var k;for(k in LAV)LG.remove(LAV[k].g);LAV={};sc.remove(LG)}
 function mpClearAv(){var k;for(k in AVM)AG.remove(AVM[k].g);AVM={};sc.remove(AG);$('rc').style.display='none'}
